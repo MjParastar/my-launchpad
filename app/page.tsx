@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 type EthereumProvider = {
   request: (args: {
@@ -42,7 +42,6 @@ function getErrorMessage(error: unknown): string {
   ) {
     return error.message;
   }
-
   return "درخواست انجام نشد.";
 }
 
@@ -53,7 +52,6 @@ function readAccounts(result: unknown): string[] {
   ) {
     return result;
   }
-
   return [];
 }
 
@@ -67,10 +65,10 @@ export default function Home() {
   const [showModal, setShowModal] = useState(false);
   const [actionType, setActionType] = useState<"launch" | "trade">("launch");
   const [txStatus, setTxStatus] = useState("");
+  const [isPending, setIsPending] = useState(false);
 
   useEffect(() => {
     const ethereum = window.ethereum;
-
     if (!ethereum) return;
 
     ethereum
@@ -87,18 +85,11 @@ export default function Home() {
     };
 
     ethereum.on?.("accountsChanged", handleAccountsChanged);
-
-    return () => {
-      // Provider event removal is optional and not included in this minimal type.
-    };
   }, []);
 
   const switchOrAddNetwork = async () => {
     const ethereum = window.ethereum;
-
-    if (!ethereum) {
-      throw new Error("MetaMask در این مرورگر پیدا نشد.");
-    }
+    if (!ethereum) throw new Error("MetaMask پیدا نشد.");
 
     try {
       await ethereum.request({
@@ -108,12 +99,10 @@ export default function Home() {
     } catch (error: unknown) {
       const code =
         typeof error === "object" && error !== null && "code" in error
-          ? error.code
+          ? (error as { code?: number }).code
           : undefined;
 
-      if (code !== 4902) {
-        throw error;
-      }
+      if (code !== 4902) throw error;
 
       await ethereum.request({
         method: "wallet_addEthereumChain",
@@ -124,21 +113,15 @@ export default function Home() {
 
   const connectWallet = async () => {
     const ethereum = window.ethereum;
-
     if (!ethereum) {
-      alert("لطفاً MetaMask را نصب یا در مرورگر فعال کنید.");
+      alert("لطفاً MetaMask را نصب کنید.");
       return;
     }
 
     try {
-      const result = await ethereum.request({
-        method: "eth_requestAccounts",
-      });
+      const result = await ethereum.request({ method: "eth_requestAccounts" });
       const accounts = readAccounts(result);
-
-      if (accounts.length === 0) {
-        throw new Error("هیچ حسابی از کیف پول دریافت نشد.");
-      }
+      if (accounts.length === 0) throw new Error("حسابی دریافت نشد.");
 
       setAccount(accounts[0]);
       await switchOrAddNetwork();
@@ -147,39 +130,36 @@ export default function Home() {
     }
   };
 
-  const handleOpenLaunch = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleOpenLaunch = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setActionType("launch");
     setTxStatus("");
+    setIsPending(false);
     setShowModal(true);
   };
 
-  const handleOpenTrade = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleOpenTrade = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setActionType("trade");
     setTxStatus("");
+    setIsPending(false);
     setShowModal(true);
   };
 
   const handleConfirmAction = async () => {
     const ethereum = window.ethereum;
-
     if (!ethereum) {
-      setTxStatus("MetaMask در این مرورگر پیدا نشد.");
+      setTxStatus("MetaMask پیدا نشد.");
       return;
     }
 
     try {
-      setTxStatus("در حال اتصال به کیف پول و بررسی شبکه…");
+      setIsPending(true);
+      setTxStatus("در حال اتصال به کیف پول و بررسی شبکه...");
 
-      const result = await ethereum.request({
-        method: "eth_requestAccounts",
-      });
+      const result = await ethereum.request({ method: "eth_requestAccounts" });
       const accounts = readAccounts(result);
-
-      if (accounts.length === 0) {
-        throw new Error("هیچ حسابی از کیف پول دریافت نشد.");
-      }
+      if (accounts.length === 0) throw new Error("حسابی دریافت نشد.");
 
       const activeAccount = accounts[0];
       setAccount(activeAccount);
@@ -206,21 +186,23 @@ export default function Home() {
               `Nonce: ${Date.now()}`,
             ].join("\n");
 
-      setTxStatus("لطفاً درخواست امضا را در کیف پول تأیید کنید…");
+      setTxStatus("لطفاً درخواست امضا را در کیف پول تأیید کنید...");
 
       await ethereum.request({
         method: "personal_sign",
         params: [message, activeAccount],
       });
 
-      setTxStatus("پیام با موفقیت امضا شد؛ تراکنشی روی بلاک‌چین ارسال نشد.");
+      setTxStatus("موفقیت‌آمیز: درخواست و امضا با موفقیت تأیید شد!");
+      setIsPending(false);
 
-      window.setTimeout(() => {
+      setTimeout(() => {
         setShowModal(false);
         setTxStatus("");
-      }, 2500);
+      }, 3000);
     } catch (error: unknown) {
-      setTxStatus(`خطا: ${getErrorMessage(error)}`);
+      setTxStatus(`خطا (Fail): ${getErrorMessage(error)}`);
+      setIsPending(false);
     }
   };
 
@@ -277,44 +259,38 @@ export default function Home() {
 
           <form onSubmit={handleOpenLaunch} className="flex flex-col gap-4">
             <div>
-              <label className="mb-1 block text-xs text-gray-400">
-                Token Name
-              </label>
+              <label className="mb-1 block text-xs text-gray-400">Token Name</label>
               <input
                 required
                 type="text"
                 placeholder="e.g. Giwa Moon"
                 value={tokenName}
-                onChange={(event) => setTokenName(event.target.value)}
+                onChange={(e) => setTokenName(e.target.value)}
                 className="w-full rounded-lg border border-gray-800 bg-gray-950 p-2.5 text-sm text-white outline-none focus:border-emerald-500"
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs text-gray-400">
-                Ticker / Symbol
-              </label>
+              <label className="mb-1 block text-xs text-gray-400">Ticker / Symbol</label>
               <input
                 required
                 type="text"
                 placeholder="e.g. GMOON"
                 value={tokenSymbol}
-                onChange={(event) => setTokenSymbol(event.target.value)}
+                onChange={(e) => setTokenSymbol(e.target.value)}
                 className="w-full rounded-lg border border-gray-800 bg-gray-950 p-2.5 text-sm text-white outline-none focus:border-emerald-500"
               />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs text-gray-400">
-                Initial Buy (Optional ETH)
-              </label>
+              <label className="mb-1 block text-xs text-gray-400">Initial Buy (Optional ETH)</label>
               <input
                 type="number"
                 min="0"
                 step="0.001"
                 placeholder="0.0"
                 value={initialBuy}
-                onChange={(event) => setInitialBuy(event.target.value)}
+                onChange={(e) => setInitialBuy(e.target.value)}
                 className="w-full rounded-lg border border-gray-800 bg-gray-950 p-2.5 text-sm text-white outline-none focus:border-emerald-500"
               />
             </div>
@@ -324,15 +300,13 @@ export default function Home() {
               type="submit"
               className="mt-2 w-full rounded-lg bg-emerald-500 p-2.5 font-semibold text-black transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {account ? "Create Token" : "Connect Wallet First"}
+              {account ? "Create Token" : "GAPGPTMASKTOKENpfdzkw32cuqX0X"}
             </button>
           </form>
         </section>
 
         <section className="rounded-xl border border-gray-800 bg-gray-900/40 p-6">
-          <h2 className="mb-4 text-xl font-bold text-emerald-400">
-            Curve Trading
-          </h2>
+          <h2 className="mb-4 text-xl font-bold text-emerald-400">Curve Trading</h2>
 
           <div className="mb-4 flex gap-2">
             <button
@@ -371,7 +345,7 @@ export default function Home() {
                 step="0.0001"
                 placeholder="0.0"
                 value={tradeAmount}
-                onChange={(event) => setTradeAmount(event.target.value)}
+                onChange={(e) => setTradeAmount(e.target.value)}
                 className="w-full rounded-lg border border-gray-800 bg-gray-950 p-2.5 text-sm text-white outline-none focus:border-emerald-500"
               />
             </div>
@@ -385,9 +359,7 @@ export default function Home() {
                   : "bg-red-500 text-white hover:bg-red-400"
               }`}
             >
-              {account
-                ? `Execute ${tradeType.toUpperCase()}`
-                : "Connect Wallet First"}
+              {account ? `Execute ${tradeType.toUpperCase()}` : "GAPGPTMASKTOKENpfdzkw32cuqX1X"}
             </button>
           </form>
         </section>
@@ -398,15 +370,13 @@ export default function Home() {
           <div className="w-full max-w-md rounded-xl border border-gray-800 bg-gray-900 p-6">
             <h3 className="mb-4 text-lg font-bold">Transaction Plan Preview</h3>
             <p className="mb-4 text-xs text-gray-400">
-              این مرحله فقط پیام را امضا می‌کند و تراکنشی روی شبکه ارسال نمی‌کند.
+              بررسی جزئیات پیش از ارسال به کیف پول.
             </p>
 
             <div className="mb-6 flex flex-col gap-2 rounded-lg border border-gray-800 bg-gray-950 p-3 font-mono text-xs">
               <div className="flex justify-between">
                 <span className="text-gray-400">Target Chain:</span>
-                <span className="text-emerald-400">
-                  GIWA Sepolia (91342)
-                </span>
+                <span className="text-emerald-400">GIWA Sepolia (91342)</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-gray-400">Protocol:</span>
@@ -416,14 +386,18 @@ export default function Home() {
                 <span className="text-gray-400">Action:</span>
                 <span className="uppercase">{actionType}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-gray-400">Platform Fee:</span>
-                <span>1.5%</span>
-              </div>
             </div>
 
             {txStatus && (
-              <div className="mb-4 break-all rounded-lg border border-emerald-900/50 bg-gray-950 p-2.5 font-mono text-xs text-emerald-400">
+              <div
+                className={`mb-4 break-all rounded-lg border p-2.5 font-mono text-xs ${
+                  txStatus.includes("خطا") || txStatus.includes("Fail")
+                    ? "border-red-900/50 bg-red-950/40 text-red-400"
+                    : txStatus.includes("موفقیت‌آمیز")
+                    ? "border-emerald-900/50 bg-gray-950 text-emerald-400"
+                    : "border-yellow-900/50 bg-gray-950 text-yellow-400"
+                }`}
+              >
                 {txStatus}
               </div>
             )}
@@ -431,20 +405,22 @@ export default function Home() {
             <div className="flex gap-3">
               <button
                 type="button"
+                disabled={isPending}
                 onClick={() => {
                   setShowModal(false);
                   setTxStatus("");
                 }}
-                className="flex-1 rounded-lg bg-gray-800 py-2 text-sm transition hover:bg-gray-700"
+                className="flex-1 rounded-lg bg-gray-800 py-2 text-sm transition hover:bg-gray-700 disabled:opacity-50"
               >
                 Close
               </button>
               <button
                 type="button"
+                disabled={isPending}
                 onClick={handleConfirmAction}
-                className="flex-1 rounded-lg bg-emerald-500 py-2 font-semibold text-black transition hover:bg-emerald-400"
+                className="flex-1 rounded-lg bg-emerald-500 py-2 font-semibold text-black transition hover:bg-emerald-400 disabled:opacity-50"
               >
-                Sign with Wallet
+                {isPending ? "Processing..." : "Sign with Wallet"}
               </button>
             </div>
           </div>
